@@ -1,0 +1,2 @@
+{ "name": "Sparks Rizz", "short_name": "Sparks", "start_url": "/", "display": "standalone", "background_color": "#130B22", "theme_color": "#FFD84D",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

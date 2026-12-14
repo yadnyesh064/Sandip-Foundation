@@ -1,0 +1,157 @@
+{
+  "appName": "Sparks Rizz",
+  "campus": "Sandip Foundation",
+  "port": 5000,
+  "minAge": 18,
+  "allowedEmailDomains": [],
+  "institutes": [
+    {
+      "name": "SITRC",
+      "full": "Sandip Institute of Technology & Research Centre",
+      "departments": [
+        "Computer Science (CSE)",
+        "Information Technology",
+        "AI & Machine Learning",
+        "AI & Data Science",
+        "Electronics & Telecom",
+        "Mechanical",
+        "Electrical",
+        "Civil",
+        "Automation & Robotics"
+      ]
+    },
+    {
+      "name": "SIEM",
+      "full": "Sandip Institute of Engineering & Management",
+      "departments": [
+        "Computer Science (CSE)",
+        "Information Technology",
+        "AI & Machine Learning",
+        "Electronics & Telecom",
+        "Mechanical",
+        "Electrical",
+        "Civil"
+      ]
+    },
+    {
+      "name": "SIPT",
+      "full": "Sandip Institute of Pharmacy & Technology",
+      "departments": [
+        "D.Pharm",
+        "B.Pharm",
+        "M.Pharm"
+      ]
+    },
+    {
+      "name": "SIP",
+      "full": "Sandip Polytechnic",
+      "departments": [
+        "Computer Engineering",
+        "Information Technology",
+        "Mechanical",
+        "Electrical",
+        "Civil",
+        "Electronics & Telecom"
+      ]
+    },
+    {
+      "name": "Sandip University",
+      "full": "Sandip University",
+      "departments": [
+        "Engineering & Technology",
+        "Computer Science (BCA / MCA)",
+        "Management (BBA / MBA)",
+        "Pharmacy",
+        "Design & Architecture",
+        "Law",
+        "Sciences",
+        "Commerce",
+        "Aerospace & Aeronautical",
+        "Biotechnology"
+      ]
+    }
+  ],
+  "years": [
+    "1st year",
+    "2nd year",
+    "3rd year",
+    "Final year",
+    "Postgrad",
+    "Alumni"
+  ],
+  "spots": [
+    "Central Canteen",
+    "Amphitheater",
+    "Mango Garden Lawns",
+    "Central Library",
+    "SIEM Canteen",
+    "Sports Ground",
+    "Hostel Common Room"
+  ],
+  "interests": [
+    "Coding",
+    "Chai",
+    "Music",
+    "Netflix",
+    "Photography",
+    "Memes",
+    "Anime",
+    "Reading",
+    "Gym",
+    "Gaming",
+    "Cricket",
+    "Football",
+    "Travel",
+    "Cooking",
+    "Dance",
+    "Art",
+    "Guitar",
+    "Movies",
+    "Startups",
+    "Poetry",
+    "Trekking",
+    "Badminton",
+    "Fashion",
+    "Podcasts"
+  ],
+  "prompts": [
+    "My ideal Sunday is",
+    "You'll find me at the canteen ordering",
+    "The way to win me over is",
+    "A hot take I stand by",
+    "Currently obsessed with",
+    "Two truths and a lie"
+  ],
+  "dailyQuestions": [
+    "What is your canteen order that never changes?",
+    "Which song is stuck in your head this week?",
+    "Best spot on campus to be alone with your thoughts?",
+    "What would your ideal first date on campus look like?",
+    "Which subject would you happily never study again?",
+    "What is your most irrational fear?",
+    "Which show did you binge last and would you recommend it?",
+    "What is a small thing that instantly makes your day better?",
+    "What is your go-to late-night snack?",
+    "If you could skip one lecture forever, which one?",
+    "What is the best advice a senior ever gave you?",
+    "Which place would you travel to tomorrow if the ticket was free?",
+    "What is your hidden talent?",
+    "Chai, coffee or something else? Defend it.",
+    "What is a green flag you look for in people?",
+    "What is the last thing that made you laugh until it hurt?",
+    "Which childhood cartoon still hits different?",
+    "What is the most spontaneous thing you have done?",
+    "Which hostel or campus legend do you believe?",
+    "What is your comfort movie?",
+    "What would you do with a free Sunday and no plans?",
+    "Which skill do you want to learn this semester?",
+    "What is your pettiest pet peeve?",
+    "Describe your vibe in three emojis.",
+    "What is your love language, honestly?",
+    "Best compliment you ever received?",
+    "Which festival do you love most and why?",
+    "What is a song you are embarrassed to love?",
+    "Early bird or night owl, and what do you do at that hour?",
+    "What is one thing you want people to know about you?"
+  ]
+}
