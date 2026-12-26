@@ -179,6 +179,12 @@ const assert = require('assert');
   assert((await b.call('GET', '/feed?tab=campus')).posts.every(p => p.author.username !== 'asha') && (await a.call('GET', '/matches')).matches.length === 0); step('block removes posts and match');
   ok(await a.call('DELETE', '/users/ravi/block'));
 
+  // open chat + GIFs
+  { const oc = await f2.call('POST', '/chats/with/eli'); ok(oc);
+    ok(await f2.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hello from a non-match' })); step('message someone you are not matched with');
+    const li = (await e.call('GET', '/matches')).matches.find(x => x.id === oc.matchId); assert(li && li.request === true && li.isMatch === false); step('they see it as a message request');
+    ok(await f2.call('POST', `/matches/${oc.matchId}/messages`, { kind: 'gif', media: 'https://media1.giphy.com/media/abc/giphy.gif' })); step('send a Giphy GIF');
+    ok(await f2.call('POST', `/matches/${oc.matchId}/messages`, { kind: 'gif', media: 'https://evil.example/x.gif' }), 400); step('GIF from another host rejected'); }
   // email-code login
   { const o = new Client();
     ok(await o.call('POST', '/auth/otp/send', { email: 'nobody@x.in' })); step('otp send: same answer for unknown email');

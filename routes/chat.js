@@ -31,8 +31,9 @@ r.get('/matches', (req, res) => {
     const u = q.get('SELECT * FROM users WHERE id=?', oid);
     const last = q.get('SELECT * FROM messages WHERE match_id=? ORDER BY id DESC LIMIT 1', m.id);
     const unread = q.get('SELECT COUNT(*) n FROM messages WHERE match_id=? AND sender_id<>? AND read_at IS NULL AND deleted=0', m.id, me).n;
+    const theirsOnly = m.kind === 'chat' && m.started_by !== me && !q.get('SELECT 1 x FROM messages WHERE match_id=? AND sender_id=?', m.id, me);
     return {
-      id: m.id, createdAt: m.created_at, unread,
+      id: m.id, createdAt: m.created_at, unread, isMatch: m.kind !== 'chat', request: theirsOnly,
       user: { ...C.userBrief(u), online: C.isOnline(oid), lastSeen: u.last_seen, hasStory: C.hasActiveStory(oid), unseenStory: C.hasUnseenStory(oid, me) },
       last: last ? { kind: last.kind, body: last.deleted ? '' : last.body, senderId: last.sender_id, createdAt: last.created_at, deleted: !!last.deleted } : null,
     };
@@ -44,7 +45,7 @@ r.get('/matches/:id', wrap((req, res) => {
   const m = myMatch(Number(req.params.id), req.user.id);
   const oid = otherId(m, req.user.id);
   if (C.isBlocked(req.user.id, oid)) fail(404, 'This conversation does not exist.');
-  res.json({ match: { id: m.id, user: C.userProfile(q.get('SELECT * FROM users WHERE id=?', oid), req.user.id) } });
+  res.json({ match: { id: m.id, isMatch: m.kind !== 'chat', user: C.userProfile(q.get('SELECT * FROM users WHERE id=?', oid), req.user.id) } });
 }));
 
 r.get('/matches/:id/messages', wrap((req, res) => {
@@ -60,9 +61,15 @@ r.post('/matches/:id/messages', wrap((req, res) => {
   const oid = otherId(m, me);
   if (C.isBlocked(me, oid)) fail(403, "You can't message this person.");
   C.rateLimit('msg:' + me, 120, 60000);
-  const kind = ['text', 'image', 'voice', 'story_reply', 'post_share'].includes(req.body?.kind) ? req.body.kind : 'text';
+  const kind = ['text', 'image', 'gif', 'voice', 'story_reply', 'post_share'].includes(req.body?.kind) ? req.body.kind : 'text';
   let body = clean(req.body?.body, 2000), media = null, ref = null;
   if (kind === 'image') media = V.mediaUrl(req.body.media);
+  if (kind === 'gif') { media = V.gifUrl(req.body.media); body = clean(req.body?.body, 80); }
+  if (m.kind === 'chat') { // not matched: a few messages, then wait for a reply
+    const theirs = q.get('SELECT 1 x FROM messages WHERE match_id=? AND sender_id=?', m.id, oid);
+    const mine = q.get('SELECT COUNT(*) n FROM messages WHERE match_id=? AND sender_id=?', m.id, me).n;
+    if (!theirs && mine >= 3) fail(429, 'Wait for them to reply before sending more messages.');
+  }
   if (kind === 'voice') {
     media = V.mediaUrl(req.body.media);
     if (!/\.(webm|mp4|m4a|ogg|mp3|wav)$/.test(media)) fail(400, 'Invalid voice note.');
@@ -87,6 +94,36 @@ r.post('/matches/:id/messages', wrap((req, res) => {
   C.push(oid, 'message', { message: msg, from: C.userBriefById(me) });
   C.push(me, 'message_sync', { message: msg }); // other tabs of the sender
   res.json({ message: msg });
+}));
+
+// start (or open) a conversation with anyone who allows it
+r.post('/chats/with/:username', wrap((req, res) => {
+  const me = req.user.id;
+  const u = q.get('SELECT * FROM users WHERE username=? COLLATE NOCASE', String(req.params.username));
+  if (!u || u.banned || C.isBlocked(me, u.id)) fail(404, 'That person was not found.');
+  if (u.id === me) fail(400, "You can't message yourself.");
+  const existing = C.chatBetween(me, u.id);
+  if (existing) return res.json({ matchId: existing.id });
+  if (u.dm_open === 0) fail(403, `${u.name.split(' ')[0]} only takes messages from matches.`);
+  C.rateLimit('newchat:' + me, 25, 86400000);
+  const [a, b] = C.pair(me, u.id);
+  const info = q.run("INSERT INTO matches (a_id, b_id, created_at, kind, started_by) VALUES (?,?,?,'chat',?)", a, b, now(), me);
+  res.json({ matchId: Number(info.lastInsertRowid) });
+}));
+
+r.get('/gifs/search', wrap(async (req, res) => {
+  const key = process.env.SPARKS_GIPHY_KEY;
+  if (!key) fail(503, 'GIF search is not set up. You can still send a GIF from your phone.');
+  C.rateLimit('gif:' + req.user.id, 60, 60000);
+  const term = clean(req.query.q, 60);
+  const base = process.env.SPARKS_GIPHY_URL || 'https://api.giphy.com/v1/gifs';
+  const url = `${base}/${term ? 'search' : 'trending'}?api_key=${encodeURIComponent(key)}&limit=24&rating=pg-13${term ? '&q=' + encodeURIComponent(term) : ''}`;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+  let data; try { const rs = await fetch(url, { signal: ctl.signal }); if (!rs.ok) throw new Error('status ' + rs.status); data = await rs.json(); }
+  catch { fail(502, 'GIF search is not available right now.'); } finally { clearTimeout(t); }
+  const gifs = (data.data || []).map(g => ({ id: g.id, title: clean(g.title, 60), url: g.images?.fixed_height?.url, preview: g.images?.fixed_height_small?.url || g.images?.fixed_height?.url }))
+    .filter(g => { try { V.gifUrl(g.url); return true; } catch { return false; } });
+  res.json({ gifs });
 }));
 
 r.post('/matches/:id/read', wrap((req, res) => {

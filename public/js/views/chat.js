@@ -4,10 +4,10 @@ import { topbar, empty, spinner, reportFlow } from '../components.js';
 import { mediaTag, uploadMedia, pickFiles } from '../media.js';
 
 const preview = (m, me) => {
-  if (!m.last) return 'You matched. Say hello.';
+  if (!m.last) return m.isMatch ? 'You matched. Say hello.' : 'Say hello.';
   const l = m.last, mine = l.senderId === me, pre = mine ? 'You: ' : '';
   if (l.deleted) return (mine ? 'You' : 'They') + ' unsent a message';
-  return pre + ({ text: l.body, image: 'Sent a photo', voice: 'Voice note', story_reply: 'Replied to a story', post_share: 'Shared a post' }[l.kind] || l.body);
+  return pre + ({ text: l.body, image: 'Sent a photo', gif: 'Sent a GIF', voice: 'Voice note', story_reply: 'Replied to a story', post_share: 'Shared a post' }[l.kind] || l.body);
 };
 async function syncCounts() { try { const d = await get('/me'); state.unread = d.unread; state.unreadChats = d.unreadChats; emit('badges'); } catch {} }
 
@@ -15,15 +15,19 @@ export async function list(root) {
   setHTML(root, html`${topbar({ title: 'Chats' })}<div id="cl">${spinner()}</div>`);
   const draw = async () => {
     const { matches } = await get('/matches');
-    const fresh = matches.filter(m => !m.last), convos = matches.filter(m => m.last);
+    const fresh = matches.filter(m => !m.last && m.isMatch), reqs = matches.filter(m => m.request && m.last), convos = matches.filter(m => m.last && !m.request);
     setHTML($('#cl', root), matches.length ? html`
       ${fresh.length ? html`<h2 class="group-title">New matches</h2><div class="tray small">${fresh.map(m => html`<a class="tray-item" href="#/chat/${m.id}"><span class="av-wrap">${avatar(m.user, 62)}${m.user.online ? html`<i class="online"></i>` : ''}</span><small class="truncate">${m.user.name.split(' ')[0]}</small></a>`)}</div>` : ''}
+      ${reqs.length ? html`<h2 class="group-title">Message requests</h2>${reqs.map(m => html`
+        <a class="convo unread" href="#/chat/${m.id}"><span class="av-wrap">${avatar(m.user, 54, { ring: true })}</span>
+          <span class="grow"><b class="truncate">${m.user.name}</b><span class="small muted truncate block">${preview(m, state.me.id)}</span></span>
+          <span class="meta"><small class="faint">${timeAgo(m.last.createdAt)}</small>${m.unread ? html`<em class="count">${m.unread}</em>` : ''}</span></a>`)}` : ''}
       ${convos.length ? html`<h2 class="group-title">Messages</h2>${convos.map(m => html`
         <a class="convo ${m.unread ? 'unread' : ''}" href="#/chat/${m.id}">
           <span class="av-wrap">${avatar(m.user, 54, { ring: true })}${m.user.online ? html`<i class="online"></i>` : ''}</span>
           <span class="grow"><b class="truncate">${m.user.name}</b><span class="small muted truncate block">${preview(m, state.me.id)}</span></span>
           <span class="meta"><small class="faint">${timeAgo(m.last.createdAt)}</small>${m.unread ? html`<em class="count">${m.unread}</em>` : ''}</span></a>`)}` : ''}`
-      : empty('comment', 'No matches yet', 'When you and someone like each other, your chat appears here.', html`<a class="btn primary" href="#/discover">Start discovering</a>`));
+      : empty('comment', 'No chats yet', 'Message anyone from their profile, or match with someone in Discover.', html`<a class="btn primary" href="#/explore">Find people</a> <a class="btn soft" href="#/discover">Discover</a>`));
   };
   await draw().catch(e => setHTML($('#cl', root), empty('globe', 'Could not load chats', e.message)));
   const offs = ['rt:message', 'rt:message_sync', 'rt:read', 'rt:unmatch', 'rt:match'].map(ev => on(ev, debounce(() => draw().catch(() => {}), 150)));
@@ -40,7 +44,7 @@ export async function thread(root, { id }) {
       <a class="row grow" href="#/u/${them.username}" style="min-width:0">${avatar(them, 40, { ring: true })}<span class="grow" style="min-width:0"><b class="truncate block">${them.name}</b><small class="muted block" id="status">${lastSeen(them)}</small></span></a>
       <button class="icon-btn" id="tm" aria-label="More">${icon('more')}</button></header>
     <div class="msgs" id="msgs"><div id="top-s"></div><div id="mlist"></div><div id="typing" class="typing" hidden><i></i><i></i><i></i></div></div>
-    <form class="composer" id="cf"><button type="button" class="icon-btn" id="att" aria-label="Send a photo">${icon('image')}</button>
+    <form class="composer" id="cf"><button type="button" class="icon-btn" id="att" aria-label="Send a photo">${icon('image')}</button><button type="button" class="icon-btn gifbtn" id="gif" aria-label="Send a GIF">GIF</button>
       <textarea id="ci" rows="1" placeholder="Message ${them.name.split(' ')[0]}…" maxlength="2000" aria-label="Message"></textarea>
       <button type="button" class="icon-btn" id="mic" aria-label="Record a voice note">${icon('mic')}</button>
       <button class="icon-btn send" id="cs" aria-label="Send" disabled hidden>${icon('send')}</button></form></div>`);
@@ -54,6 +58,7 @@ export async function thread(root, { id }) {
     let inner;
     if (m.deleted) inner = html`<span class="unsent">Message unsent</span>`;
     else if (m.kind === 'image') inner = html`<img class="mimg" src="${m.media}" alt="Photo" loading="lazy" data-img="${m.media}">`;
+    else if (m.kind === 'gif') inner = html`<img class="mimg gif" src="${m.media}" alt="${m.body || 'GIF'}" loading="lazy" data-img="${m.media}">`;
     else if (m.kind === 'voice') inner = html`<div class="voice"><audio src="${m.media}" preload="none" controls></audio><small class="faint">${m.body}s</small></div>`;
     else if (m.kind === 'story_reply') inner = html`<div class="ref"><span class="ref-thumb">${m.ref ? mediaTag({ url: m.ref.url, type: m.ref.type, filter: m.ref.filter }, { cls: 'cover', ratio: false, autoplay: false }) : ''}</span><small>${mine ? 'You replied to their story' : 'Replied to your story'}</small></div><div class="btext">${richText(m.body)}</div>`;
     else if (m.kind === 'post_share') inner = html`<a class="ref post" href="#/post/${m.ref?.postId}"><span class="ref-thumb">${m.ref?.url ? mediaTag({ url: m.ref.url, type: m.ref.type }, { cls: 'cover', ratio: false, autoplay: false }) : ''}</span><span><small>Shared a post</small><b>@${m.ref?.author || ''}</b></span></a>`;
@@ -62,11 +67,11 @@ export async function thread(root, { id }) {
     const seen = mine && last && m.readAt && !all.slice(i + 1).length ? html`<small class="seen">Seen ${clock(m.readAt)}</small>` : '';
     return html`${newDay ? html`<div class="day">${dayLabel(m.createdAt)}</div>` : ''}
       <div class="msg ${mine ? 'mine' : 'theirs'} ${first ? 'first' : ''} ${last ? 'last' : ''}" data-m="${m.id}">
-        <div class="bub ${m.deleted ? 'gone' : ''} ${m.kind === 'image' ? 'media' : ''}" tabindex="0">${inner}${rx}</div>${last ? html`<small class="time">${clock(m.createdAt)}</small>` : ''}${seen}</div>`;
+        <div class="bub ${m.deleted ? 'gone' : ''} ${m.kind === 'image' || m.kind === 'gif' ? 'media' : ''}" tabindex="0">${inner}${rx}</div>${last ? html`<small class="time">${clock(m.createdAt)}</small>` : ''}${seen}</div>`;
   };
   const paint = (keepBottom = true) => {
     const nearBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 140;
-    setHTML(mlist, all.length ? html`${all.map(bubble)}` : html`<div class="empty small-empty">${avatar(them, 72)}<b>You matched with ${them.name}</b><span>Say something about their profile to break the ice.</span></div>`);
+    setHTML(mlist, all.length ? html`${all.map(bubble)}` : html`<div class="empty small-empty">${avatar(them, 72)}<b>${match.isMatch ? 'You matched with ' + them.name : 'Message ' + them.name}</b><span>${match.isMatch ? 'Say something about their profile to break the ice.' : 'They will see this as a message request. You can send a few messages until they reply.'}</span></div>`);
     if (keepBottom && nearBottom) msgs.scrollTop = msgs.scrollHeight;
   };
   const markRead = async () => { if (document.visibilityState !== 'visible') return; await post(`/matches/${mid}/read`).catch(() => {}); syncCounts(); };
@@ -99,6 +104,33 @@ export async function thread(root, { id }) {
   $('#att', root).onclick = async () => {
     const [f] = await pickFiles({ accept: 'image/*' }); if (!f) return;
     try { toast('Sending photo…'); const r = await uploadMedia(f); await send({ kind: 'image', media: r.url }); } catch (e) { toast(e.message, 'error'); }
+  };
+
+  // GIFs: search (when the app has a GIF key) or send one from your phone
+  $('#gif', root).onclick = () => {
+    const search = state.config.gifSearch;
+    const m = sheet(html`<div class="sheet-head"><h3 class="h2">Send a GIF</h3><button class="icon-btn" data-close>${icon('x')}</button></div>
+      ${search ? html`<form id="gf"><label class="search-field">${icon('search', 'sm')}<input id="gq" placeholder="Search GIFs" autocomplete="off"></label></form><div class="gif-grid" id="gg"></div>` : ''}
+      <button class="btn soft wide" id="gup" style="margin-top:12px">${icon('image', 'sm')} Choose a GIF from your phone</button>`);
+    const pick = async (url, label) => { m.close(); try { await send({ kind: 'gif', media: url, body: label || '' }); } catch {} };
+    m.$('#gup').onclick = async () => {
+      const [f] = await pickFiles({ accept: 'image/gif' }); if (!f) return;
+      if (f.type !== 'image/gif') return toast('Choose a GIF file.', 'error');
+      try { m.close(); toast('Sending GIF…'); const r = await uploadMedia(f); await send({ kind: 'gif', media: r.url }); } catch (e) { toast(e.message, 'error'); }
+    };
+    if (!search) return;
+    let tok = 0;
+    const run = async () => {
+      const my = ++tok, term = m.$('#gq').value.trim();
+      setHTML(m.$('#gg'), html`<div class="muted center" style="padding:16px">Loading…</div>`);
+      try {
+        const { gifs } = await get('/gifs/search?q=' + encodeURIComponent(term)); if (my !== tok) return;
+        setHTML(m.$('#gg'), gifs.length ? html`${gifs.map(g => html`<button type="button" data-g="${g.url}" data-t="${g.title}"><img src="${g.preview}" alt="${g.title}" loading="lazy"></button>`)}` : html`<div class="muted center" style="padding:16px">No GIFs found.</div>`);
+      } catch (e) { if (my === tok) setHTML(m.$('#gg'), html`<div class="muted center" style="padding:16px">${e.message}</div>`); }
+    };
+    m.$('#gq').addEventListener('input', debounce(run, 350)); m.$('#gf').onsubmit = e => { e.preventDefault(); run(); };
+    m.$('#gg').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) pick(b.dataset.g, b.dataset.t); });
+    run(); setTimeout(() => m.$('#gq').focus(), 250);
   };
 
   // voice notes: tap the mic to start, tap again to send (max 2 minutes)
@@ -152,7 +184,7 @@ export async function thread(root, { id }) {
   // header menu
   $('#tm', root).onclick = () => menu([
     { label: 'View profile', icon: 'user', run: () => (location.hash = '/u/' + them.username) },
-    { label: 'Unmatch', icon: 'x', danger: true, run: async () => { if (!await confirmBox({ title: `Unmatch with ${them.name}?`, text: 'Your conversation will be deleted for both of you.', ok: 'Unmatch', danger: true })) return; await del('/matches/' + mid); toast('Unmatched'); location.hash = '/chats'; } },
+    { label: match.isMatch ? 'Unmatch' : 'Delete chat', icon: 'x', danger: true, run: async () => { if (!await confirmBox({ title: match.isMatch ? `Unmatch with ${them.name}?` : `Delete this chat?`, text: 'Your conversation will be deleted for both of you.', ok: match.isMatch ? 'Unmatch' : 'Delete', danger: true })) return; await del('/matches/' + mid); toast(match.isMatch ? 'Unmatched' : 'Chat deleted'); location.hash = '/chats'; } },
     { label: 'Block', icon: 'ban', danger: true, run: async () => { if (!await confirmBox({ title: `Block ${them.name}?`, text: 'You will no longer see each other anywhere in the app.', ok: 'Block', danger: true })) return; await post(`/users/${them.username}/block`); location.hash = '/chats'; } },
     { label: 'Report', icon: 'flag', danger: true, run: () => reportFlow('user', them.id) }]);
 

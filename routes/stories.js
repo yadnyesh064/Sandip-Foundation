@@ -46,7 +46,7 @@ r.get('/stories/tray', (req, res) => {
   const rows = q.all(`SELECT DISTINCT u.id, u.username, u.name, u.avatar FROM stories s JOIN users u ON u.id=s.user_id
     WHERE s.expires_at>? AND u.id<>? AND (
       u.id IN (SELECT followee_id FROM follows WHERE follower_id=?)
-      OR u.id IN (SELECT CASE WHEN a_id=? THEN b_id ELSE a_id END FROM matches WHERE a_id=? OR b_id=?))`, now(), me, me, me, me, me)
+      OR u.id IN (SELECT CASE WHEN a_id=? THEN b_id ELSE a_id END FROM matches WHERE (a_id=? OR b_id=?) AND kind='match'))`, now(), me, me, me, me, me)
     .filter(u => !hidden.includes(u.id))
     .map(u => ({ ...C.userBrief(u), unseen: C.hasUnseenStory(u.id, me), latest: q.get('SELECT MAX(created_at) t FROM stories WHERE user_id=? AND expires_at>?', u.id, now()).t }))
     .sort((a, b) => (b.unseen - a.unseen) || (b.latest - a.latest));

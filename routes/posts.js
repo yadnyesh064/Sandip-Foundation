@@ -76,7 +76,7 @@ function rankPosts(me, { includeMine, limit, offset }) {
     ORDER BY p.id DESC LIMIT 400`);
   if (!rows.length) return [];
   const follows = new Set(q.all('SELECT followee_id id FROM follows WHERE follower_id=?', me).map(r => r.id));
-  const matched = new Set(q.all('SELECT CASE WHEN a_id=? THEN b_id ELSE a_id END id FROM matches WHERE a_id=? OR b_id=?', me, me, me).map(r => r.id));
+  const matched = new Set(q.all('SELECT CASE WHEN a_id=? THEN b_id ELSE a_id END id FROM matches WHERE (a_id=? OR b_id=?) AND kind=\'match\'', me, me, me).map(r => r.id));
   // what the viewer has engaged with: authors and hashtags (saves weigh most)
   const authorAff = new Map(), tagAff = new Map();
   const bump = (m, k, w) => m.set(k, (m.get(k) || 0) + w);
@@ -130,7 +130,7 @@ r.get('/feed', wrap((req, res) => {
   const hidden = C.blockedIds(me);
   const before = Number(req.query.before) || 2 ** 53;
   const scope = `AND (p.user_id=${me} OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=${me})
-         OR p.user_id IN (SELECT CASE WHEN a_id=${me} THEN b_id ELSE a_id END FROM matches WHERE a_id=${me} OR b_id=${me}))`;
+         OR p.user_id IN (SELECT CASE WHEN a_id=${me} THEN b_id ELSE a_id END FROM matches WHERE (a_id=${me} OR b_id=${me}) AND kind='match'))`;
   const rows = q.all(`SELECT p.* FROM posts p WHERE p.id<? ${scope} ${visibleFilter(hidden)} ORDER BY p.id DESC LIMIT 10`, before);
   res.json({ posts: rows.map(p => postOut(p, me)), more: rows.length === 10 });
 }));

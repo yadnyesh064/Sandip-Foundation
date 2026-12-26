@@ -201,3 +201,8 @@ button.chip:hover { background: var(--surface-2); }
 .sc-len-quick{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}
 .sc-len-quick button{min-height:32px;padding:3px 12px;border-radius:99px;border:1.5px solid #ffffff55;background:#00000055;color:#fff;font:inherit;font-size:.85rem}
 .sc-len-quick button[aria-pressed=true]{background:#ffe14d;color:#1d1033;border-color:#ffe14d}
+.gifbtn{font-weight:800;font-size:.72rem;letter-spacing:.02em}
+.mimg.gif{max-width:240px;border-radius:14px}
+.gif-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:10px;max-height:46vh;overflow:auto}
+.gif-grid button{padding:0;border:0;background:var(--bg-soft,#0001);border-radius:10px;overflow:hidden;min-height:80px}
+.gif-grid img{display:block;width:100%;height:auto}

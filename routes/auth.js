@@ -10,7 +10,7 @@ const r = express.Router();
 
 r.get('/config', (req, res) => {
   const { appName, campus, institutes, years, spots, interests, prompts, minAge } = config;
-  res.json({ appName, campus, institutes, years, spots, interests, prompts, minAge, emailVerification: mail.enabled() });
+  res.json({ appName, campus, institutes, years, spots, interests, prompts, minAge, emailVerification: mail.enabled(), gifSearch: !!process.env.SPARKS_GIPHY_KEY });
 });
 
 function checkEmail(email) {
@@ -184,6 +184,7 @@ r.patch('/me', C.requireAuth, wrap((req, res) => {
   if ('photos' in b) set.photos = JSON.stringify((b.photos || []).slice(0, 6).map(p => V.mediaUrl(p)));
   if ('anthem' in b) set.anthem = b.anthem ? JSON.stringify(V.music(b.anthem)) : null;
   if ('discoverable' in b) set.discoverable = b.discoverable ? 1 : 0;
+  if ('dmOpen' in b) set.dm_open = b.dmOpen ? 1 : 0;
 
   if (Object.keys(set).length) {
     q.run(`UPDATE users SET ${Object.keys(set).map(k => k + '=?').join(',')} WHERE id=?`, ...Object.values(set), u.id);

@@ -39,7 +39,7 @@ ${orig.slice(a, b)}
   db.exec(\`CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, type TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS file_chunks (name TEXT NOT NULL, idx INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (name, idx));\`);
 }
-function init() { const kv = globalThis.__ctx.storage.kv; if (kv.get('schema') !== 2) { initSchema(); kv.put('schema', 2); } }
+function init() { const kv = globalThis.__ctx.storage.kv; if (kv.get('schema') !== 3) { initSchema(); kv.put('schema', 3); } }
 const exec = (s, p) => sql().exec(s, ...p.map(norm));
 const q = {
   get: (s, ...p) => { for (const row of exec(s, p)) return row; return undefined; },

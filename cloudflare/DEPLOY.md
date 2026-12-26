@@ -53,3 +53,11 @@ npm run dev
 - **Backups:** the Admin panel has "Download an export" (JSON). Cloudflare also keeps 30 days of point-in-time history
   for Durable Object storage, restorable through Wrangler.
 - Passwords are hashed with a lighter scrypt setting than the Node version to fit the CPU limit. Logins are rate limited.
+
+
+## Optional: GIF search in chat
+
+Chat always lets people send a GIF from their phone. To add a search box with trending GIFs:
+1. Make a free API key at developers.giphy.com (create an app, choose API).
+2. From the `cloudflare` folder run `npx wrangler secret put SPARKS_GIPHY_KEY` and paste the key.
+3. Run `npm run deploy`.

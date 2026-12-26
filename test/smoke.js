@@ -209,6 +209,39 @@ const fakeDeezer = http.createServer((req, res) => {
   delete process.env.SPARKS_ADMINS;
   assert((await (await fetch(base + '/privacy')).text()).includes('Privacy policy') && (await (await fetch(base + '/terms')).text()).includes('Terms of use')); step('privacy and terms pages served');
 
+  // open chat: anyone can message anyone, as a request, with limits
+  const h = f2, iv = e, jy = g; // fay writes to eli; gia closes her inbox
+  ok(await h.call('POST', '/chats/with/fay'), 400); step('cannot start a chat with yourself');
+  const oc = await h.call('POST', '/chats/with/eli'); ok(oc); assert(oc.matchId);
+  assert((await h.call('POST', '/chats/with/eli')).matchId === oc.matchId); step('starting a chat with a non-match opens one conversation');
+  const hp = await h.call('GET', '/users/eli'); assert(hp.user.matched === false && hp.user.chatId === oc.matchId); step('an open chat is not a match');
+  for (let i = 1; i <= 3; i++) ok(await h.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hi ' + i }));
+  ok(await h.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hi 4' }), 429); step('only 3 messages until they reply');
+  const il = (await iv.call('GET', '/matches')).matches.find(x => x.id === oc.matchId); assert(il && il.request === true && il.isMatch === false && il.unread === 3); step('recipient sees a message request');
+  ok(await iv.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hello!' }));
+  ok(await h.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hi 4' }));
+  assert((await iv.call('GET', '/matches')).matches.find(x => x.id === oc.matchId).request === false); step('replying accepts the request');
+  const hp2 = await h.call('POST', '/crushes/eli'); ok(hp2); const ip2 = await iv.call('POST', '/crushes/fay'); ok(ip2);
+  assert(ip2.matched && ip2.matchId === oc.matchId); assert((await h.call('GET', `/matches/${oc.matchId}/messages`)).messages.length === 5); step('a mutual crush turns the chat into a match and keeps the messages');
+  ok(await jy.call('PATCH', '/me', { dmOpen: false }));
+  ok(await h.call('POST', '/chats/with/gia'), 403); step('"matches only" setting blocks new chats');
+  ok(await h.call('POST', '/chats/with/nobodyhere'), 404); step('chat with unknown user is 404');
+  // GIFs
+  const gifBuf = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(64)]);
+  const gifUp = await h.call('POST', '/upload', gifBuf, true); ok(gifUp); assert(/\.gif$/.test(gifUp.url));
+  const gmid = oc.matchId;
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: gifUp.url })); step('send an uploaded GIF');
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: await up(h) }), 400); step('a PNG is not accepted as a GIF');
+  const gm = await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: 'https://media1.giphy.com/media/abc123/giphy.gif', body: 'wave' }); ok(gm); assert(gm.message.kind === 'gif'); step('send a Giphy GIF');
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: 'https://evil.example/x.gif' }), 400);
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: 'http://media1.giphy.com/x.gif' }), 400); step('GIFs from other hosts or plain http are rejected');
+  ok(await h.call('GET', '/gifs/search?q=hi'), 503); step('GIF search says so when no key is set');
+  const fakeGiphy = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: '1', title: 'Wave', images: { fixed_height: { url: 'https://media2.giphy.com/media/1/200.gif' }, fixed_height_small: { url: 'https://media2.giphy.com/media/1/100.gif' } } }, { id: '2', title: 'Bad', images: { fixed_height: { url: 'https://evil.example/2.gif' } } }] })); });
+  await new Promise(r => fakeGiphy.listen(0, '127.0.0.1', r));
+  process.env.SPARKS_GIPHY_KEY = 'k'; process.env.SPARKS_GIPHY_URL = `http://127.0.0.1:${fakeGiphy.address().port}`;
+  const gs = await h.call('GET', '/gifs/search?q=wave'); ok(gs); assert(gs.gifs.length === 1 && gs.gifs[0].id === '1'); step('GIF search returns only Giphy-hosted results');
+  delete process.env.SPARKS_GIPHY_KEY; fakeGiphy.close();
+
   // blocking
   ok(await a.call('POST', '/users/ravi/block')); ok(await b.call('GET', '/users/asha'), 404); step('block hides profile both ways');
   assert((await b.call('GET', '/feed?tab=campus')).posts.every(p => p.author.username !== 'asha') && (await a.call('GET', '/matches')).matches.length === 0); step('block removes posts and match');

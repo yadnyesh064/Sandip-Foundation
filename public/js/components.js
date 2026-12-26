@@ -287,3 +287,9 @@ export async function sharePost(id) {
     });
   } catch (e) { setHTML(m.$('#sl'), ''); }
 }
+
+// open (or start) a conversation with anyone: matches go straight in, others become a message request
+export async function openChat(username) {
+  try { const { matchId } = await post('/chats/with/' + encodeURIComponent(username)); location.hash = '/chat/' + matchId; }
+  catch (e) { toast(e.message, 'error'); }
+}
