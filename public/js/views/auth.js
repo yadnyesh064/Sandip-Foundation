@@ -37,7 +37,7 @@ export function welcome(app, done) {
           : html`
             <label class="fld"><span>Username or email</span><input name="login" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
             <label class="fld"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>`}
-          ${mode === 'login' ? html`<button type="button" class="link small" id="forgot" style="align-self:flex-start">Forgot password?</button>` : ''}
+          ${mode === 'login' ? html`<div class="row" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><button type="button" class="link small" id="forgot">Forgot password?</button>${state.config.emailVerification ? html`<button type="button" class="link small" id="otp">Email me a login code</button>` : ''}</div>` : ''}
           <p class="form-error" id="aerr" role="alert" hidden></p>
           <button class="btn primary block lg" id="asub">${mode === 'login' ? 'Log in' : 'Create account'}</button>
         </form>
@@ -49,7 +49,7 @@ export function welcome(app, done) {
     $('#af input')?.focus({ preventScroll: true });
   };
   draw();
-  app.onclick = e => { if (e.target.closest('#forgot')) return forgot(app, () => welcome(app, done)); const b = e.target.closest('[data-mode]'); if (b && b.dataset.mode !== mode) { mode = b.dataset.mode; draw(); } };
+  app.onclick = e => { if (e.target.closest('#forgot')) return forgot(app, () => welcome(app, done)); if (e.target.closest('#otp')) return otpLogin(app, () => welcome(app, done), async () => { app.onclick = app.onsubmit = null; await done(); }); const b = e.target.closest('[data-mode]'); if (b && b.dataset.mode !== mode) { mode = b.dataset.mode; draw(); } };
   app.onsubmit = async e => {
     e.preventDefault();
     const f = e.target; if (f.id !== 'af') return;
@@ -215,6 +215,37 @@ export function forgot(app, back) {
       e.preventDefault(); const er = $('#e2'); er.hidden = true;
       try { await post('/auth/reset', { email, code: e.target.code.value, password: e.target.password.value }); toast('Password updated. Log in with it now.'); back(); }
       catch (ex) { er.textContent = ex.message; er.hidden = false; }
+    };
+  };
+  step1();
+}
+
+// ---------- log in with a code sent to the email ----------
+export function otpLogin(app, back, done) {
+  let email = '';
+  const frame = inner => setHTML(app, html`<div class="setup"><div class="setup-card"><div class="setup-top"><a class="wordmark" href="#/">${iconFill('spark')}sparks</a><button class="link small" id="ob">Back to log in</button></div><div class="col gap-lg setup-body">${inner}</div></div></div>`);
+  const step1 = () => {
+    frame(html`<h1 class="h1">Log in with a code</h1><p class="muted">No password needed. Enter your email and we will send you a 6-digit code.</p>
+      <form id="o1" class="col gap-lg" novalidate><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email" required value="${email}"></label>
+      <p class="form-error" id="oe1" role="alert" hidden></p><button class="btn primary lg block" id="os1">Send code</button></form>`);
+    $('#ob').onclick = back; $('#o1').email.focus();
+    $('#o1').onsubmit = async e => {
+      e.preventDefault(); email = e.target.email.value.trim(); const er = $('#oe1'), b = $('#os1'); er.hidden = true; b.disabled = true;
+      try { await post('/auth/otp/send', { email }); step2(); } catch (ex) { er.textContent = ex.message; er.hidden = false; b.disabled = false; }
+    };
+  };
+  const step2 = () => {
+    frame(html`<h1 class="h1">Check your email</h1><p class="muted">If <b>${email}</b> has an account, a code is on its way. It expires in 10 minutes.</p>
+      <form id="o2" class="col gap-lg" novalidate>
+        <label class="fld"><span>6-digit code</span><input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></label>
+        <p class="form-error" id="oe2" role="alert" hidden></p><button class="btn primary lg block" id="os2">Log in</button></form>
+      <p class="small muted center"><button class="link" id="oresend">Send a new code</button> · <button class="link" id="oagain">Use a different email</button></p>`);
+    $('#ob').onclick = back; $('#oagain').onclick = step1; $('#o2').code.focus();
+    $('#oresend').onclick = async () => { try { await post('/auth/otp/send', { email }); toast('A new code is on its way.'); } catch (ex) { toast(ex.message, 'error'); } };
+    $('#o2').onsubmit = async e => {
+      e.preventDefault(); const er = $('#oe2'), b = $('#os2'); er.hidden = true; b.disabled = true;
+      try { await post('/auth/otp/verify', { email, code: e.target.code.value }); await done(); }
+      catch (ex) { er.textContent = ex.message; er.hidden = false; b.disabled = false; }
     };
   };
   step1();

@@ -175,3 +175,8 @@ export function setTheme(t) {
   route();
 }());
 on('rt:match', async ({ matchId, user }) => { const { matchModal } = await import('./views/discover.js'); matchModal(user, matchId); });
+
+// installable app + offline shell (needs HTTPS or localhost)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

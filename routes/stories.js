@@ -11,7 +11,7 @@ function storyOut(s, me) {
   const v = q.get('SELECT liked FROM story_views WHERE story_id=? AND viewer_id=?', s.id, me);
   const out = {
     id: s.id, userId: s.user_id, url: s.url, type: s.type, filter: jparse(s.filter, null), overlays: jparse(s.overlays, []),
-    drawing: s.drawing, music: jparse(s.music, null), caption: s.caption, createdAt: s.created_at, expiresAt: s.expires_at,
+    drawing: s.drawing, music: jparse(s.music, null), caption: s.caption, createdAt: s.created_at, expiresAt: s.expires_at, duration: s.duration || 5,
     seen: !!v, liked: !!(v && v.liked), mine: s.user_id === me,
   };
   if (s.user_id === me) {
@@ -27,9 +27,10 @@ r.post('/stories', wrap((req, res) => {
   const url = V.mediaUrl(b.url);
   if (!/\.(jpg|png|webp|gif|mp4|webm)$/.test(url)) fail(400, 'Stories can only contain photos and videos.');
   const music = V.music(b.music);
-  const info = q.run(`INSERT INTO stories (user_id, url, type, filter, overlays, drawing, music, caption, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+  const duration = Math.round(V.num(b.duration, 3, 90, 5)); // how many seconds each viewer sees it
+  const info = q.run(`INSERT INTO stories (user_id, url, type, filter, overlays, drawing, music, caption, created_at, expires_at, duration) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     me, url, /\.(mp4|webm)$/.test(url) ? 'video' : 'image', JSON.stringify(V.filter(b.filter)), JSON.stringify(V.overlays(b.overlays)),
-    b.drawing ? V.mediaUrl(b.drawing) : null, music ? JSON.stringify(music) : null, clean(b.caption, 200), now(), now() + C.DAY);
+    b.drawing ? V.mediaUrl(b.drawing) : null, music ? JSON.stringify(music) : null, clean(b.caption, 200), now(), now() + C.DAY, duration);
   const s = q.get('SELECT * FROM stories WHERE id=?', Number(info.lastInsertRowid));
   for (const o of V.overlays(b.overlays)) {
     if (o.t !== 'mention') continue;

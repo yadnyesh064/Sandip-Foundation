@@ -84,14 +84,12 @@ export function pickFiles({ accept = 'image/*,video/*', multiple = false, captur
     const input = document.createElement('input');
     input.type = 'file'; input.accept = accept; input.multiple = multiple; if (capture) input.capture = capture;
     input.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px';
-    let done = false;
-    const finish = files => { if (done) return; done = true; input.remove(); window.removeEventListener('focus', onFocus); resolve(files); };
-    // some browsers never fire "cancel": when the window regains focus with no file chosen, give up
-    const onFocus = () => setTimeout(() => { if (!input.files?.length) finish([]); }, 1500);
-    input.addEventListener('change', () => finish([...input.files]));
-    input.addEventListener('cancel', () => finish([]));
+    // No "window got focus, so give up" timer: slow phones deliver "change" seconds after focus returns,
+    // and the chosen song or photo was silently thrown away.
+    const finish = files => { input.remove(); resolve(files); };
+    input.addEventListener('change', () => finish([...input.files]), { once: true });
+    input.addEventListener('cancel', () => finish([]), { once: true });
     document.body.appendChild(input);
-    window.addEventListener('focus', onFocus);
     input.click();
   });
 }
@@ -105,11 +103,20 @@ export const player = {
   get playing() { return !!current && !audio.paused; },
   async play(track) {
     if (!track) return;
-    if (current && current.previewUrl === track.previewUrl && audio.paused) { await audio.play().catch(() => {}); emit('audio', { track: current, playing: true }); return; }
+    if (current && current.previewUrl === track.previewUrl && audio.paused && (current.startAt || 0) === (track.startAt || 0)) { if (track.clipLen) current = track; await audio.play().catch(() => {}); emit('audio', { track: current, playing: true }); return; }
     audio.src = track.previewUrl; current = track;
     audio.currentTime = track.startAt || 0;
-    try { await audio.play(); emit('audio', { track, playing: true }); }
-    catch { current = null; emit('audio', { track: null, playing: false }); toast('Tap again to play the music.'); }
+    try {
+      const starting = audio.play();
+      emit('audio', { track, playing: true }); // show the pause button right away, even while the song is still loading
+      await starting;
+    }
+    catch (e) {
+      // Picking another song (or pausing) while this one loads rejects with AbortError. That is not a failure.
+      if (current !== track || e.name === 'AbortError') return;
+      current = null; emit('audio', { track: null, playing: false });
+      toast(e.name === 'NotAllowedError' ? 'Tap again to play the music.' : 'This song could not be played. Try another one.', 'error');
+    }
   },
   pause() { audio.pause(); emit('audio', { track: current, playing: false }); },
   stop() { audio.pause(); current = null; emit('audio', { track: null, playing: false }); },
@@ -127,9 +134,16 @@ function unlockAudio() {
   ['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.removeEventListener(ev, unlockAudio, true));
   if (current) return;
   audio.src = SILENCE; audio.muted = true;
-  audio.play().then(() => { audio.pause(); audio.muted = false; audio.removeAttribute('src'); audio.load(); }).catch(() => { audio.muted = false; });
+  // If a real song was started while the silent clip was loading, leave it alone.
+  audio.play().then(() => { audio.muted = false; if (current) return; audio.pause(); audio.removeAttribute('src'); audio.load(); }).catch(() => { audio.muted = false; });
 }
 ['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlockAudio, true));
+// a track with clipLen repeats only that part of the song
+audio.addEventListener('timeupdate', () => {
+  if (!current?.clipLen) return;
+  const from = current.startAt || 0;
+  if (audio.currentTime >= from + current.clipLen || audio.currentTime < from - 1) audio.currentTime = from;
+});
 audio.addEventListener('ended', () => emit('audio', { track: current, playing: false }));
 on('audio', () => document.querySelectorAll('[data-music]').forEach(el => {
   const url = el.dataset.music; el.classList.toggle('playing', !!current && current.previewUrl === url && !audio.paused);

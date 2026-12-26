@@ -97,6 +97,37 @@ r.post('/auth/reset', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// Log in with a one-time code sent to the email (no password needed)
+r.post('/auth/otp/send', wrap(async (req, res) => {
+  if (!mail.enabled()) fail(503, 'Login by email code is not set up on this server yet.');
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) fail(400, 'Enter a valid email address.');
+  C.rateLimit('otps:' + req.ip, 15, 3600000); C.rateLimit('otps:' + email, 5, 3600000);
+  const u = q.get('SELECT * FROM users WHERE email=?', email);
+  if (u && !u.banned) {
+    const last = q.get('SELECT sent_at FROM login_codes WHERE user_id=?', u.id);
+    if (!last || now() - last.sent_at > 45000) {
+      const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+      q.run('INSERT OR REPLACE INTO login_codes (user_id, code_hash, expires_at, attempts, sent_at) VALUES (?,?,?,0,?)', u.id, hashCode(code), now() + 600000, now());
+      try { await mail.sendCode(u.email, u.name.split(' ')[0], code, config.appName, 'login'); } catch (e) { console.error('Mail error:', e.message); fail(502, 'We could not send the email. Try again in a minute.'); }
+    }
+  }
+  res.json({ ok: true }); // same answer whether or not the email has an account
+}));
+r.post('/auth/otp/verify', wrap((req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase(), code = String(req.body?.code || '').replace(/\D/g, '');
+  C.rateLimit('otpv:' + req.ip, 30, 3600000); C.rateLimit('otpv:' + email, 10, 3600000);
+  const u = q.get('SELECT * FROM users WHERE email=?', email);
+  const row = u && q.get('SELECT * FROM login_codes WHERE user_id=?', u.id);
+  if (!row || row.expires_at < now() || row.attempts >= 5) fail(400, 'That code has expired. Ask for a new one.');
+  if (row.code_hash !== hashCode(code)) { q.run('UPDATE login_codes SET attempts=attempts+1 WHERE user_id=?', u.id); fail(400, 'That code is not right.'); }
+  if (u.banned) fail(403, 'This account has been suspended for breaking the community rules.');
+  q.run('DELETE FROM login_codes WHERE user_id=?', u.id);
+  q.run('UPDATE users SET email_verified=1 WHERE id=?', u.id); // the code proves they own the address
+  C.setSessionCookie(res, C.createSession(u.id, req.headers['user-agent']), req);
+  res.json({ user: C.userProfile(q.get('SELECT * FROM users WHERE id=?', u.id), u.id) });
+}));
+
 r.post('/auth/login', wrap((req, res) => {
   const login = String(req.body?.login || '').trim().replace(/^@/, '');
   const password = String(req.body?.password || '');

@@ -18,9 +18,13 @@ export const stageHtml = (s, { interactive = false } = {}) => html`
   ${s.drawing ? html`<img class="draw-layer" src="${s.drawing}" alt="" draggable="false">` : ''}
   ${(s.overlays || []).map((o, i) => overlayItem(o, i, { interactive }))}`;
 
-let active = null;
-export async function openStories(username, { sequence } = {}) {
-  if (active) return;
+let active = null, opening = false;
+export async function openStories(username, opts) {
+  if (active || opening) return; // a double tap must not open two viewers
+  opening = true;
+  try { await runViewer(username, opts); } finally { opening = false; }
+}
+async function runViewer(username, { sequence } = {}) {
   let queue = sequence;
   if (!queue) {
     const tray = await get('/stories/tray');
@@ -28,7 +32,7 @@ export async function openStories(username, { sequence } = {}) {
     const i = names.indexOf(username);
     queue = i >= 0 ? names.slice(i) : [username];
   }
-  const ov = overlay(html`<div class="sv"><div class="sv-bg"></div><div class="sv-stage" id="stage"></div></div>`, { cls: 'ov-story', dismiss: false, onClose: () => { cancelAnimationFrame(raf); player.stop(); active = null; emit('stories-changed'); } });
+  const ov = overlay(html`<div class="sv"><div class="sv-bg"></div><div class="sv-stage" id="stage"></div></div>`, { cls: 'ov-story', dismiss: false, onClose: () => { cancelAnimationFrame(raf); clearTimeout(hold); document.removeEventListener('keydown', key); player.stop(); player.muted = false; active = null; emit('stories-changed'); } });
   active = ov;
   const stage = ov.$('#stage'), bg = ov.$('.sv-bg');
   let uIdx = -1, data = null, sIdx = 0, raf = 0, startedAt = 0, elapsed = 0, dur = 5000, paused = false, hold = null, muted = false, video = null, sheetOpen = false;
@@ -37,6 +41,7 @@ export async function openStories(username, { sequence } = {}) {
     if (i < 0) { sIdx = 0; return show(); }
     if (i >= queue.length) return ov.close();
     let d; try { d = await get(`/users/${encodeURIComponent(queue[i])}/stories`); } catch { return i > uIdx ? goUser(i + 1) : ov.close(); }
+    if (ov.closed) return; // closed while loading: do not start music in the background
     if (!d.stories.length) return goUser(i + 1);
     uIdx = i; data = d;
     const firstUnseen = d.stories.findIndex(s => !s.seen);
@@ -48,6 +53,7 @@ export async function openStories(username, { sequence } = {}) {
 
   function show() {
     cancelAnimationFrame(raf);
+    if (ov.closed) return;
     const s = data.stories[sIdx], mine = s.mine;
     elapsed = 0; paused = false; video = null;
     setHTML(stage, html`
@@ -68,10 +74,15 @@ export async function openStories(username, { sequence } = {}) {
     if (!mine) post(`/stories/${s.id}/view`).catch(() => {}); else s.seen = true;
     s.seen = true;
     // audio
-    if (s.music) { registerTrack(s.music); player.muted = muted; player.play({ ...s.music, startAt: s.music.startAt || 0 }); } else player.stop();
+    if (s.music) { registerTrack(s.music); player.muted = muted; player.play({ ...s.music, startAt: s.music.startAt || 0, clipLen: s.duration || (s.type === 'video' ? 0 : 5) }); } else player.stop();
     video = $('video', stage);
-    if (video) { video.muted = !!s.music || muted; video.currentTime = 0; video.onloadedmetadata = () => { dur = Math.min(60, video.duration || 10) * 1000; }; video.play().catch(() => {}); dur = 15000; video.onerror = () => next(); }
-    else dur = 5000;
+    if (video) { video.muted = !!s.music || muted; video.currentTime = 0;
+      dur = (s.duration || 15) * 1000;
+      // no chosen length: play the whole video once. A chosen length longer than the video loops it.
+      const v = video, useFull = () => { if (!s.duration && Number.isFinite(v.duration)) dur = Math.min(90, v.duration) * 1000; };
+      v.onloadedmetadata = useFull; if (v.readyState >= 1) useFull();
+      v.play().catch(() => {}); v.onerror = () => next(); }
+    else dur = (s.duration || 5) * 1000;
     startedAt = performance.now(); raf = requestAnimationFrame(tick);
   }
   const footer = s => {
@@ -83,7 +94,7 @@ export async function openStories(username, { sequence } = {}) {
   };
   const tick = t => {
     const s = data.stories[sIdx];
-    const isPaused = paused || sheetOpen || (video && video.paused && video.readyState < 3 && elapsed === 0 && false);
+    const isPaused = paused || sheetOpen;
     if (!isPaused) elapsed += t - startedAt;
     startedAt = t;
     const pct = Math.min(100, elapsed / dur * 100);
@@ -143,7 +154,7 @@ export async function openStories(username, { sequence } = {}) {
     try { await post(`/matches/${data.user.matchId}/messages`, { kind: 'story_reply', storyId: data.stories[sIdx].id, body }); inp.value = ''; inp.blur(); $('#rs', stage).hidden = true; toast('Reply sent'); }
     catch (err) { toast(err.message, 'error'); }
   });
-  const key = e => { if (!active) return document.removeEventListener('keydown', key); if (e.key === 'ArrowRight') next(); if (e.key === 'ArrowLeft') prev(); if (e.key === 'Escape') ov.close(); if (e.key === ' ' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPaused(!paused); } };
+  function key(e) { if (ov.closed) return; if (e.key === 'ArrowRight') next(); if (e.key === 'ArrowLeft') prev(); if (e.key === 'Escape') ov.close(); if (e.key === ' ' && e.target.tagName !== 'INPUT') { e.preventDefault(); setPaused(!paused); } }
   document.addEventListener('keydown', key);
   await goUser(0);
 }

@@ -81,8 +81,34 @@ r.post('/hangouts/checkin', wrap((req, res) => {
 }));
 r.delete('/hangouts/checkin', (req, res) => { q.run('DELETE FROM checkins WHERE user_id=?', req.user.id); res.json({ ok: true }); });
 
-// ---------- music search via the public iTunes Search API (30-second previews) ----------
+// ---------- music search: iTunes and Deezer, both give free 30-second previews ----------
+// iTunes limits how many searches one IP can make, so a shared server can get blocked. Deezer is asked as well
+// and the two lists are merged; if one provider is down, the other still answers.
 const musicCache = new Map();
+async function getJson(url) {
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const resp = await fetch(url, { signal: ctl.signal, headers: { accept: 'application/json' } });
+    if (!resp.ok) throw new Error('status ' + resp.status);
+    return await resp.json();
+  } finally { clearTimeout(timer); }
+}
+const fromItunes = async term => {
+  const base = process.env.SPARKS_ITUNES_URL || 'https://itunes.apple.com/search';
+  const data = await getJson(`${base}?term=${encodeURIComponent(term)}&media=music&entity=song&limit=25&country=IN`);
+  return (data.results || []).filter(t => t.previewUrl).map(t => ({
+    id: String(t.trackId), title: t.trackName, artist: t.artistName,
+    artwork: (t.artworkUrl100 || '').replace('100x100', '300x300'), previewUrl: t.previewUrl, link: t.trackViewUrl, source: 'itunes',
+  }));
+};
+const fromDeezer = async term => {
+  const base = process.env.SPARKS_DEEZER_URL || 'https://api.deezer.com/search';
+  const data = await getJson(`${base}?q=${encodeURIComponent(term)}&limit=25`);
+  return (data.data || []).filter(t => t.preview).map(t => ({
+    id: 'dz' + t.id, title: t.title_short || t.title, artist: t.artist?.name || '',
+    artwork: t.album?.cover_medium || t.album?.cover || '', previewUrl: t.preview, link: t.link, source: 'itunes',
+  }));
+};
 r.get('/music/search', wrap(async (req, res) => {
   const term = clean(req.query.q, 80);
   if (term.length < 2) return res.json({ tracks: [] });
@@ -90,23 +116,20 @@ r.get('/music/search', wrap(async (req, res) => {
   const key = term.toLowerCase();
   const hit = musicCache.get(key);
   if (hit && now() - hit.t < 600000) return res.json({ tracks: hit.tracks });
-  const base = process.env.SPARKS_ITUNES_URL || 'https://itunes.apple.com/search';
-  let data;
-  try {
-    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 7000);
-    const resp = await fetch(`${base}?term=${encodeURIComponent(term)}&media=music&entity=song&limit=25&country=IN`, { signal: ctl.signal });
-    clearTimeout(timer);
-    if (!resp.ok) throw new Error('status ' + resp.status);
-    data = await resp.json();
-  } catch (e) {
-    fail(502, 'Music search is not reachable right now. Check your internet connection, or upload your own audio instead.');
+  // when a test points iTunes at a fake server, do not also call the real Deezer
+  const useDeezer = !process.env.SPARKS_ITUNES_URL || !!process.env.SPARKS_DEEZER_URL;
+  const [a, b] = await Promise.allSettled([fromItunes(term), useDeezer ? fromDeezer(term) : Promise.resolve([])]);
+  if (a.status === 'rejected' && b.status === 'rejected') fail(502, 'Music search is not reachable right now. Try again in a moment, or upload your own audio instead.');
+  const A = a.status === 'fulfilled' ? a.value : [], B = b.status === 'fulfilled' ? b.value : [];
+  const seen = new Set(), tracks = [];
+  for (let i = 0; i < Math.max(A.length, B.length) && tracks.length < 30; i++) {
+    for (const t of [A[i], B[i]]) {
+      if (!t || !t.title) continue;
+      const k = (t.title + '|' + t.artist).toLowerCase().replace(/[^a-z0-9|]/g, '');
+      if (seen.has(k)) continue; seen.add(k); tracks.push(t);
+    }
   }
-  const tracks = (data.results || []).filter(t => t.previewUrl).map(t => ({
-    id: String(t.trackId), title: t.trackName, artist: t.artistName,
-    artwork: (t.artworkUrl100 || '').replace('100x100', '300x300'), previewUrl: t.previewUrl, link: t.trackViewUrl, source: 'itunes',
-  }));
-  if (musicCache.size > 300) musicCache.clear();
-  musicCache.set(key, { t: now(), tracks });
+  if (tracks.length) { if (musicCache.size > 300) musicCache.clear(); musicCache.set(key, { t: now(), tracks }); }
   res.json({ tracks });
 }));
 
