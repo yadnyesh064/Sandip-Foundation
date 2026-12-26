@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "dev.workers.yadnyeshpardeshi064.sparks_rizz.twa",
+        "sha256_cert_fingerprints": ["15:2F:62:5A:E6:31:EB:10:55:D9:EC:9C:C5:F3:23:4B:35:6C:62:D3:7B:F7:62:56:C5:BB:6D:76:E5:14:EE:42"]
+      }
+    }]

@@ -9,7 +9,8 @@ export async function page(root) {
       <section><h2 class="group-title flush">Appearance</h2>
         <div class="seg">${['system', 'light', 'dark'].map(t => html`<button class="${cur() === t ? 'on' : ''}" data-theme="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`)}</div></section>
       <section><h2 class="group-title flush">Discovery</h2>
-        <label class="switch-row"><span><b>Show me in Discover</b><small class="muted block">Turn off to stop appearing in other people's decks. Your posts and chats stay as they are.</small></span><input type="checkbox" id="disc" ${state.me.discoverable ? 'checked' : ''}><i></i></label></section>
+        <label class="switch-row"><span><b>Show me in Discover</b><small class="muted block">Turn off to stop appearing in other people's decks. Your posts and chats stay as they are.</small></span><input type="checkbox" id="disc" ${state.me.discoverable ? 'checked' : ''}><i></i></label>
+        <label class="switch-row"><span><b>Anyone can message me</b><small class="muted block">Turn off so only your matches can start a chat. People you already talk to stay as they are.</small></span><input type="checkbox" id="dmo" ${state.me.dmOpen !== false ? 'checked' : ''}></label></section>
       <section><h2 class="group-title flush">Account</h2>
         <div class="menu flat"><a class="menu-item" href="#/edit">${icon('edit')}<span>Edit profile</span></a><a class="menu-item" href="#/saved">${icon('bookmark')}<span>Saved posts</span></a>
           <button class="menu-item" id="blocked">${icon('ban')}<span>Blocked accounts</span></button><button class="menu-item" id="pw">${icon('lock')}<span>Change password</span></button></div>
@@ -45,5 +46,5 @@ export async function page(root) {
       m.$('#df').onsubmit = async ev => { ev.preventDefault(); try { await del('/me', Object.fromEntries(new FormData(ev.target))); m.close(); state.me = null; location.hash = '/'; location.reload(); } catch (er) { const p = m.$('#de'); p.textContent = er.message; p.hidden = false; } };
     }
   });
-  root.addEventListener('change', async e => { if (e.target.id === 'disc') { try { const r = await patch('/me', { discoverable: e.target.checked }); Object.assign(state.me, r.user); toast(e.target.checked ? 'You are visible in Discover' : 'You are hidden from Discover'); } catch (er) { e.target.checked = !e.target.checked; toast(er.message, 'error'); } } });
+  root.addEventListener('change', async e => { if (e.target.id === 'dmo') { try { const r = await patch('/me', { dmOpen: e.target.checked }); Object.assign(state.me, r.user); toast(e.target.checked ? 'Anyone can message you' : 'Only matches can message you'); } catch (er) { e.target.checked = !e.target.checked; toast(er.message, 'error'); } return; } if (e.target.id === 'disc') { try { const r = await patch('/me', { discoverable: e.target.checked }); Object.assign(state.me, r.user); toast(e.target.checked ? 'You are visible in Discover' : 'You are hidden from Discover'); } catch (er) { e.target.checked = !e.target.checked; toast(er.message, 'error'); } } });
 }

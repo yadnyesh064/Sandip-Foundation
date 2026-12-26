@@ -9,7 +9,8 @@ export async function page(root) {
   if (!state.me.isAdmin) return setHTML(root, html`${topbar({ title: 'Moderation', back: true })}${empty('shield', 'Admins only', 'Your account is not an admin.')}`);
   let tab = 'open';
   setHTML(root, html`${topbar({ title: 'Moderation', back: true })}<div class="pad-x"><div id="ov" class="stats-row"></div>
-    <div class="seg wide"><button data-t="open" class="on">Open reports</button><button data-t="done">Resolved</button><button data-t="people">People</button></div><div id="mb">${spinner()}</div></div>`);
+    <p class="small muted" style="margin:12px 0 0">Backups are saved on the server every day. <a href="/api/admin/backup" download>Download a copy now</a> and keep it somewhere safe. It contains emails and password hashes.</p>
+    <div class="seg wide" style="margin-top:12px"><button data-t="open" class="on">Open reports</button><button data-t="done">Resolved</button><button data-t="people">People</button></div><div id="mb">${spinner()}</div></div>`);
   const stat = (n, l) => html`<div class="stat"><b>${n}</b><small>${l}</small></div>`;
   const loadOverview = async () => { const o = await get('/admin/overview'); setHTML($('#ov', root), html`${stat(o.users, 'people')}${stat(o.newUsers7d, 'new this week')}${stat(o.posts, 'posts')}${stat(o.openReports, 'open reports')}${stat(o.banned, 'suspended')}`); };
 

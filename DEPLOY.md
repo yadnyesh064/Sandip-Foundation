@@ -41,3 +41,35 @@ Copy the `data/` folder regularly (`sparks.db`, `sparks.db-wal`, `uploads/`). Wi
 - Create an account, post, add music and message from two phones to check everything on your real network.
 - Decide who reviews reports (the `reports` table in `data/sparks.db`).
 - Add a privacy policy and terms of use.
+
+
+---
+
+## Always-on server in one command
+
+On a fresh Ubuntu server (Oracle Always Free, Hetzner, DigitalOcean...), as root:
+
+```bash
+export DOMAIN=sandipsparks.duckdns.org          # your domain; leave empty for plain http
+export SMTP_USER=you@gmail.com SMTP_PASS="xxxx xxxx xxxx xxxx"   # Gmail App Password
+export ADMINS=yourusername CONTACT=you@gmail.com
+curl -fsSL https://raw.githubusercontent.com/yadnyesh064/Sandip-Foundation/main/deploy/setup-server.sh | bash
+```
+
+It installs Node 22, the app, a service that restarts on crash/reboot, Caddy (automatic HTTPS) and a daily backup. Run it again any time to update.
+
+**Backups.** The app saves a database snapshot every day in `data/backups` (last 7 kept). The setup script copies them, plus the uploads, to `/opt/backups`. Those are on the same server, so also download a copy now and then: sign in as an admin, open Settings, Moderation, "Download a copy now".
+
+## Cloudflare
+
+Cloudflare Pages only hosts static files. Sparks needs a server (database file, uploads, live chat), so it cannot run on Pages or Workers as it is. Use Cloudflare in front of your server instead (free): add your domain to Cloudflare, point an `A` record at the server IP with the orange cloud on, and set SSL/TLS mode to **Full (strict)**. Or use Cloudflare Tunnel (`cloudflared`) from any machine. Pages is a good home for a landing page that links to the app.
+
+## Android app (APK)
+
+The web app is an installable PWA (icons, manifest, service worker). With it running on **https** at a public address:
+
+1. Open https://www.pwabuilder.com, paste your app address and press **Start**. Fix anything it flags.
+2. Choose **Package for stores, Android**. Set a package ID such as `in.sandip.sparks`, keep "Create new signing key", and download the zip. Keep the signing key and its password safe: you need them for every update.
+3. The zip contains an `.apk` (install directly) and an `.aab` (for Google Play, which costs a one-time $25 developer fee).
+4. The zip also has `assetlinks.json`. Put it on the server at `data/well-known/assetlinks.json` (no restart needed). That removes the browser address bar inside the app.
+5. To install the APK on a phone: send it to the phone, open it and allow "install from unknown sources". Without Google Play, people can also just open the site in Chrome and choose **Add to Home screen** to get the same app.

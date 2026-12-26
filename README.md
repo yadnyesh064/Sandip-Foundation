@@ -55,3 +55,5 @@ Put it behind an HTTPS reverse proxy (Caddy, Nginx). The `data` volume holds the
 - **Voice notes** in chat, **Moments** that vanish after 24 hours, posts with music and filters.
 - **For you** feed ranked by likes, comments, saves, how recent a post is, who you engage with and the hashtags you like.
 - **Email verification** with a 6-digit code (Gmail SMTP), see `DEPLOY.md`.
+- **Installable app and APK**: works as a PWA (Add to Home screen) and can be packaged as an Android APK, see `DEPLOY.md`.
+- **Moderation and backups**: admin panel for reports, and automatic daily database snapshots.

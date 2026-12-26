@@ -22,9 +22,11 @@ export async function openStoryComposer(preFile) {
   const [file] = preFile ? [preFile] : await pickFiles({ accept: 'image/*,video/*' });
   if (!file) return;
   const isVideo = /^video\//.test(file.type);
-  if (isVideo) { const m = await videoMeta(file); if (m.duration > 60) return toast('Story videos can be up to 60 seconds.', 'error'); }
+  let videoSecs = 0;
+  if (isVideo) { const m = await videoMeta(file); if (m.duration > 90.5) return toast('Story videos can be up to 90 seconds.', 'error'); videoSecs = m.duration; }
   const src = URL.createObjectURL(file), thumb = await posterOf(file);
-  const S = { filter: defaultFilter(), overlays: [], music: null, strokes: [], color: '#ff2d6f', brush: 8, mode: 'edit', sel: -1 };
+  const S = { filter: defaultFilter(), overlays: [], music: null, strokes: [], color: '#ff2d6f', brush: 8, mode: 'edit', sel: -1,
+    duration: Number.isFinite(videoSecs) && videoSecs > 0 ? Math.min(90, Math.max(3, Math.round(videoSecs))) : (isVideo ? 15 : 5), durationPicked: false };
 
   const ov = overlay(html`
     <div class="sc">
@@ -57,6 +59,15 @@ export async function openStoryComposer(preFile) {
       </div>
       <div class="sc-bottom" id="bottom">
         <div id="fe"></div>
+        <div class="sc-len" id="clip" hidden>
+          <label for="start">${icon('music', 'sm')} Song part <output id="startout"></output></label>
+          <input type="range" id="start" min="0" max="0" step="1" value="0">
+        </div>
+        <div class="sc-len">
+          <label for="len">${icon('clock', 'sm')} Length <output id="lenout">${S.duration}s</output></label>
+          <input type="range" id="len" min="3" max="90" step="1" value="${S.duration}">
+          <div class="sc-len-quick">${[5, 10, 15, 30, 60, 90].map(n => html`<button type="button" data-len="${n}" aria-pressed="${n === S.duration}">${n}s</button>`)}</div>
+        </div>
         <div class="row"><span class="grow small faint">Visible for 24 hours</span><button class="btn primary lg" id="share">${icon('send', 'sm')} Share to story</button></div>
       </div>
       <div class="sc-progress" id="prog" hidden><div class="spinner big"></div><span id="ptxt">Uploading…</span></div>
@@ -64,6 +75,41 @@ export async function openStoryComposer(preFile) {
 
   const stage = ov.$('#stage'), items = ov.$('#items'), mw = ov.$('#mw'), cv = ov.$('#draw'), ctx = cv.getContext('2d');
   const fe = mountFilterEditor(ov.$('#fe'), { thumb: thumb, filter: S.filter, dark: true, onChange: f => { S.filter = f; mw.setAttribute('style', filterStyle(f)); } });
+
+  // ----- length -----
+  const setLen = n => {
+    S.duration = n; S.durationPicked = true; ov.$('#len').value = n; ov.$('#lenout').textContent = n + 's';
+    ov.$$('[data-len]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.len === n));
+  };
+  ov.$('#len').addEventListener('input', e => setLen(+e.target.value));
+  ov.$('#len').addEventListener('change', () => lengthChosen());
+  ov.$('.sc-len-quick').addEventListener('click', e => { const b = e.target.closest('[data-len]'); if (b) { setLen(+b.dataset.len); lengthChosen(); } });
+
+  // ----- which part of the song plays -----
+  const clock = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+  const playClip = () => { if (S.music) player.play({ ...S.music, startAt: S.music.startAt || 0, clipLen: S.duration }); };
+  const clipLabel = from => (ov.$('#startout').textContent = `${clock(from)} to ${clock(from + S.duration)}`);
+  let probeSeq = 0;
+  const paintClip = () => {
+    const my = ++probeSeq, song = S.music;
+    ov.$('#clip').hidden = true;
+    if (!song) return;
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => {
+      if (my !== probeSeq) return;
+      const max = Math.max(0, Math.floor(probe.duration - S.duration) || 0);
+      const from = Math.min(song.startAt || 0, max), moved = from !== (song.startAt || 0);
+      song.startAt = from;
+      ov.$('#start').max = max; ov.$('#start').value = from; clipLabel(from);
+      ov.$('#clip').hidden = !max; // nothing to choose when the story is longer than the song
+      if (moved) playClip();
+    };
+    probe.src = song.previewUrl;
+  };
+  ov.$('#start').addEventListener('input', e => clipLabel(+e.target.value));
+  ov.$('#start').addEventListener('change', e => { if (S.music) { S.music.startAt = +e.target.value; playClip(); } });
+  const lengthChosen = () => { paintClip(); playClip(); };
 
   // ----- items -----
   const paintItems = () => {
@@ -133,10 +179,11 @@ export async function openStoryComposer(preFile) {
     m.el.addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (b) { addItem({ t: 'mention', text: b.dataset.u }); m.close(); } });
   };
   ov.$('#t-music').onclick = async () => {
-    const t = await pickMusic({ current: S.music }); if (t === null) return;
-    S.music = t || null; mchip(); if (S.music) player.play(S.music); else player.stop();
+    const t = await pickMusic({ current: S.music, skipStart: true });
+    if (t === null) return playClip(); // picker closed without a choice: keep the chosen song playing
+    S.music = t ? { ...t, startAt: 0 } : null; mchip(); paintClip(); if (S.music) playClip(); else player.stop();
   };
-  ov.$('#mchip').addEventListener('click', e => { if (e.target.closest('#rmmusic')) { S.music = null; player.stop(); mchip(); } });
+  ov.$('#mchip').addEventListener('click', e => { if (e.target.closest('#rmmusic')) { S.music = null; player.stop(); mchip(); paintClip(); } });
 
   // text editor
   let tf = 'sans', tc = '#ffffff', tbg = false, editing = -1;
@@ -168,7 +215,7 @@ export async function openStoryComposer(preFile) {
   cv.addEventListener('pointerup', () => (drawing = false)); cv.addEventListener('pointercancel', () => (drawing = false));
 
   // close + share
-  const dirty = () => S.overlays.length || S.strokes.length || S.music || !filterIsPlain(S.filter);
+  const dirty = () => S.durationPicked || S.overlays.length || S.strokes.length || S.music || !filterIsPlain(S.filter);
   ov.$('#close').onclick = async () => { if (!dirty() || await confirmBox({ title: 'Discard this story?', text: 'Your edits will be lost.', ok: 'Discard', danger: true })) ov.close(); };
   ov.$('#share').onclick = async () => {
     const prog = ov.$('#prog'), txt = ov.$('#ptxt'); prog.hidden = false;
@@ -177,7 +224,7 @@ export async function openStoryComposer(preFile) {
       let drawing = null;
       if (S.strokes.length) { txt.textContent = 'Saving drawing…'; const blob = await new Promise(r => cv.toBlob(r, 'image/png')); drawing = (await uploadFile(blob)).url; }
       txt.textContent = 'Sharing…';
-      await post('/stories', { url: media.url, filter: S.filter, overlays: S.overlays, drawing, music: S.music });
+      await post('/stories', { url: media.url, filter: S.filter, overlays: S.overlays, drawing, music: S.music, duration: S.duration });
       ov.close(); toast('Shared to your story'); emit('stories-changed');
     } catch (e) { prog.hidden = true; toast(e.message, 'error'); }
   };

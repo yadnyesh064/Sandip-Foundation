@@ -8,8 +8,16 @@ const fakeItunes = http.createServer((req, res) => {
   res.end(JSON.stringify({ results: [{ trackId: 1, trackName: 'Test Song', artistName: 'Test Artist', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg', previewUrl: 'https://audio-ssl.itunes.apple.com/x.m4a', trackViewUrl: 'https://music.apple.com/x' }, { trackId: 2, trackName: 'No preview' }] }));
 }).listen(0);
 
+// fake Deezer endpoint: one new song and one duplicate of the iTunes song
+const fakeDeezer = http.createServer((req, res) => {
+  res.setHeader('content-type', 'application/json');
+  res.end(JSON.stringify({ data: [{ id: 9, title: 'Test Song', title_short: 'Test Song', artist: { name: 'Test Artist' }, preview: 'https://cdnt-preview.dzcdn.net/a.mp3', link: 'https://www.deezer.com/track/9', album: { cover_medium: 'https://e-cdns-images.dzcdn.net/c.jpg' } },
+    { id: 10, title: 'Deezer Only', artist: { name: 'Other Artist' }, preview: 'https://cdnt-preview.dzcdn.net/b.mp3', link: 'https://www.deezer.com/track/10', album: { cover_medium: 'https://e-cdns-images.dzcdn.net/d.jpg' } }, { id: 11, title: 'No preview', artist: { name: 'x' }, preview: '' }] }));
+}).listen(0);
+
 (async () => {
-  await new Promise(r => fakeItunes.on('listening', r));
+  if (!fakeItunes.listening) await new Promise(r => fakeItunes.on('listening', r));
+  if (!fakeDeezer.listening) await new Promise(r => fakeDeezer.on('listening', r));
   process.env.SPARKS_ITUNES_URL = `http://127.0.0.1:${fakeItunes.address().port}/search`;
   const app = require('../server');
   const srv = app.listen(0); await new Promise(r => srv.on('listening', r));
@@ -106,9 +114,18 @@ const fakeItunes = http.createServer((req, res) => {
   const viewers = await a.call('GET', `/stories/${st.story.id}/viewers`); assert(viewers.viewers.length === 1 && viewers.viewers[0].liked); step('owner sees viewers + like');
   ok(await b.call('GET', `/stories/${st.story.id}/viewers`), 403); step('non-owner cannot see viewers');
   ok(await b.call('POST', `/matches/${mid}/messages`, { kind: 'story_reply', storyId: st.story.id, body: 'love this' })); step('reply to story in DM');
+  assert(st.story.duration === 5); const sd = await a.call('POST', '/stories', { url: sv, duration: 30 }); ok(sd); assert(sd.story.duration === 30);
+  assert((await a.call('POST', '/stories', { url: sv, duration: 500 })).story.duration === 90 && (await a.call('POST', '/stories', { url: sv, duration: 'x' })).story.duration === 5); step('story length can be chosen (3 to 90 seconds, default 5)');
+  assert((await b.call('GET', '/users/asha/stories')).stories.some(x => x.duration === 30)); step('story length is delivered to viewers');
 
   // music
   const ms = await a.call('GET', '/music/search?q=test'); ok(ms); assert(ms.tracks.length === 1 && ms.tracks[0].title === 'Test Song'); step('music search (mocked provider)');
+  process.env.SPARKS_DEEZER_URL = `http://127.0.0.1:${fakeDeezer.address().port}/search`;
+  const ms2 = await a.call('GET', '/music/search?q=merged'); ok(ms2);
+  assert(ms2.tracks.length === 2 && ms2.tracks.some(t => t.title === 'Deezer Only' && t.previewUrl.includes('dzcdn.net')) && ms2.tracks.filter(t => t.title === 'Test Song').length === 1); step('music search merges iTunes and Deezer, drops duplicates and tracks without preview');
+  delete process.env.SPARKS_DEEZER_URL;
+  ok(await a.call('POST', '/posts', { media: [{ url: pa }], music: { source: 'itunes', title: 'Deezer Only', artist: 'Other Artist', previewUrl: 'https://cdnt-preview.dzcdn.net/b.mp3', artwork: 'https://e-cdns-images.dzcdn.net/d.jpg' } })); step('a Deezer song can be attached to a post');
+  const got = await a.call('POST', '/posts', { media: [{ url: pa }], music: { source: 'itunes', title: 'Song', previewUrl: 'https://audio-ssl.itunes.apple.com/z.m4a', startAt: 12 } }); ok(got); assert(got.post.music.startAt === 12); step('song start point is saved');
 
   // campus
   const cf = await a.call('POST', '/confessions', { body: 'I still sit near the library window' }); ok(cf);
@@ -155,6 +172,22 @@ const fakeItunes = http.createServer((req, res) => {
   ok(await fg.call('POST', '/auth/reset', { email: 'fay@x.in', code: global.__lastMail.code, password: 'again12345' }), 400); step('password reset with code, old sessions ended, code is single use');
   delete process.env.SPARKS_MAIL_TEST;
 
+  // log in with an email code
+  process.env.SPARKS_MAIL_TEST = '1';
+  const ol = new Client(); global.__lastMail = null;
+  ok(await ol.call('POST', '/auth/otp/send', { email: 'nobody@x.in' })); assert(!global.__lastMail); step('login code gives the same answer for unknown email');
+  ok(await ol.call('POST', '/auth/otp/send', { email: 'eli@x.in' })); await new Promise(r => setTimeout(r, 50));
+  assert(global.__lastMail && global.__lastMail.to === 'eli@x.in');
+  ok(await ol.call('POST', '/auth/otp/verify', { email: 'eli@x.in', code: '000000' }), 400); ok(await ol.call('GET', '/me'), 401);
+  const otp = global.__lastMail.code;
+  ok(await ol.call('POST', '/auth/otp/verify', { email: 'nobody@x.in', code: otp }), 400);
+  const lg = await ol.call('POST', '/auth/otp/verify', { email: 'eli@x.in', code: otp }); ok(lg); assert(lg.user.username === 'eli' && lg.user.emailVerified === true);
+  assert((await ol.call('GET', '/me')).user.username === 'eli'); ok(await new Client().call('POST', '/auth/otp/verify', { email: 'eli@x.in', code: otp }), 400); step('log in with an email code, single use, no password needed');
+  ok(await ol.call('POST', '/auth/otp/send', { email: 'dee@x.in' })); await new Promise(r => setTimeout(r, 30)); const first = global.__lastMail.code;
+  ok(await ol.call('POST', '/auth/otp/send', { email: 'dee@x.in' })); await new Promise(r => setTimeout(r, 30)); assert(global.__lastMail.code === first); step('login code is not re-sent within 45 seconds');
+  delete process.env.SPARKS_MAIL_TEST;
+  ok(await ol.call('POST', '/auth/otp/send', { email: 'eli@x.in' }), 503); step('email code login is off when mail is not set up');
+
   // moderation
   process.env.SPARKS_ADMINS = 'dee';
   ok(await e.call('GET', '/admin/overview'), 403); step('non-admin blocked from moderation');
@@ -167,8 +200,47 @@ const fakeItunes = http.createServer((req, res) => {
   ok(await new Client().call('POST', '/auth/login', { login: 'ravi', password: 'password1' }), 403); step('suspended account is logged out and cannot log in');
   ok(await d.call('POST', `/admin/users/${ru.targetId}/ban`, { banned: false })); ok(await b.call('POST', '/auth/login', { login: 'ravi', password: 'password1' })); step('admin restores account');
   assert((await d.call('GET', '/admin/reports')).reports.length === 0 && (await d.call('GET', '/admin/reports?status=done')).reports.length === 2); step('reports move to resolved');
+  const bk = await fetch(base + '/api/admin/backup', { headers: { cookie: d.cookie } }); assert.strictEqual(bk.status, 200);
+  assert.strictEqual(Buffer.from(await bk.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3'); step('admin can download a database backup');
+  assert((await fetch(base + '/api/admin/backup', { headers: { cookie: e.cookie } })).status === 403);
+  assert(fs.readdirSync(path.join(process.env.SPARKS_DATA, 'backups')).some(f => /^sparks-\d{4}-\d{2}-\d{2}\.db$/.test(f))); step('daily backup file is created automatically');
+  fs.mkdirSync(path.join(process.env.SPARKS_DATA, 'well-known'), { recursive: true }); fs.writeFileSync(path.join(process.env.SPARKS_DATA, 'well-known', 'assetlinks.json'), '[]');
+  assert.strictEqual((await fetch(base + '/.well-known/assetlinks.json')).status, 200); assert.strictEqual((await fetch(base + '/manifest.webmanifest')).status, 200); assert.strictEqual((await fetch(base + '/sw.js')).status, 200); step('app link file, manifest and service worker are served');
   delete process.env.SPARKS_ADMINS;
   assert((await (await fetch(base + '/privacy')).text()).includes('Privacy policy') && (await (await fetch(base + '/terms')).text()).includes('Terms of use')); step('privacy and terms pages served');
+
+  // open chat: anyone can message anyone, as a request, with limits
+  const h = f2, iv = e, jy = g; // fay writes to eli; gia closes her inbox
+  ok(await h.call('POST', '/chats/with/fay'), 400); step('cannot start a chat with yourself');
+  const oc = await h.call('POST', '/chats/with/eli'); ok(oc); assert(oc.matchId);
+  assert((await h.call('POST', '/chats/with/eli')).matchId === oc.matchId); step('starting a chat with a non-match opens one conversation');
+  const hp = await h.call('GET', '/users/eli'); assert(hp.user.matched === false && hp.user.chatId === oc.matchId); step('an open chat is not a match');
+  for (let i = 1; i <= 3; i++) ok(await h.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hi ' + i }));
+  ok(await h.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hi 4' }), 429); step('only 3 messages until they reply');
+  const il = (await iv.call('GET', '/matches')).matches.find(x => x.id === oc.matchId); assert(il && il.request === true && il.isMatch === false && il.unread === 3); step('recipient sees a message request');
+  ok(await iv.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hello!' }));
+  ok(await h.call('POST', `/matches/${oc.matchId}/messages`, { body: 'hi 4' }));
+  assert((await iv.call('GET', '/matches')).matches.find(x => x.id === oc.matchId).request === false); step('replying accepts the request');
+  const hp2 = await h.call('POST', '/crushes/eli'); ok(hp2); const ip2 = await iv.call('POST', '/crushes/fay'); ok(ip2);
+  assert(ip2.matched && ip2.matchId === oc.matchId); assert((await h.call('GET', `/matches/${oc.matchId}/messages`)).messages.length === 5); step('a mutual crush turns the chat into a match and keeps the messages');
+  ok(await jy.call('PATCH', '/me', { dmOpen: false }));
+  ok(await h.call('POST', '/chats/with/gia'), 403); step('"matches only" setting blocks new chats');
+  ok(await h.call('POST', '/chats/with/nobodyhere'), 404); step('chat with unknown user is 404');
+  // GIFs
+  const gifBuf = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(64)]);
+  const gifUp = await h.call('POST', '/upload', gifBuf, true); ok(gifUp); assert(/\.gif$/.test(gifUp.url));
+  const gmid = oc.matchId;
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: gifUp.url })); step('send an uploaded GIF');
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: await up(h) }), 400); step('a PNG is not accepted as a GIF');
+  const gm = await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: 'https://media1.giphy.com/media/abc123/giphy.gif', body: 'wave' }); ok(gm); assert(gm.message.kind === 'gif'); step('send a Giphy GIF');
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: 'https://evil.example/x.gif' }), 400);
+  ok(await h.call('POST', `/matches/${gmid}/messages`, { kind: 'gif', media: 'http://media1.giphy.com/x.gif' }), 400); step('GIFs from other hosts or plain http are rejected');
+  ok(await h.call('GET', '/gifs/search?q=hi'), 503); step('GIF search says so when no key is set');
+  const fakeGiphy = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: '1', title: 'Wave', images: { fixed_height: { url: 'https://media2.giphy.com/media/1/200.gif' }, fixed_height_small: { url: 'https://media2.giphy.com/media/1/100.gif' } } }, { id: '2', title: 'Bad', images: { fixed_height: { url: 'https://evil.example/2.gif' } } }] })); });
+  await new Promise(r => fakeGiphy.listen(0, '127.0.0.1', r));
+  process.env.SPARKS_GIPHY_KEY = 'k'; process.env.SPARKS_GIPHY_URL = `http://127.0.0.1:${fakeGiphy.address().port}`;
+  const gs = await h.call('GET', '/gifs/search?q=wave'); ok(gs); assert(gs.gifs.length === 1 && gs.gifs[0].id === '1'); step('GIF search returns only Giphy-hosted results');
+  delete process.env.SPARKS_GIPHY_KEY; fakeGiphy.close();
 
   // blocking
   ok(await a.call('POST', '/users/ravi/block')); ok(await b.call('GET', '/users/asha'), 404); step('block hides profile both ways');
@@ -180,5 +252,5 @@ const fakeItunes = http.createServer((req, res) => {
   ok(await a2.call('DELETE', '/me', { password: 'newpassword2' })); ok(await a2.call('GET', '/me'), 401); step('account deletion cascades');
 
   console.log(`\nAll ${n} checks passed.`);
-  srv.close(); fakeItunes.close(); process.exit(0);
+  srv.close(); fakeItunes.close(); fakeDeezer.close(); process.exit(0);
 })().catch(e => { console.error('\nFAILED:', e.message); process.exit(1); });

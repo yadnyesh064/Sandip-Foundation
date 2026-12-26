@@ -7,7 +7,7 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ESC[c]);
 const val = v => (v instanceof Safe ? v.s : Array.isArray(v) ? v.map(val).join('') : v == null || v === false ? '' : esc(v));
 export const html = (strings, ...vals) => new Safe(strings.reduce((out, s, i) => out + s + (i < vals.length ? val(vals[i]) : ''), ''));
-export const setHTML = (el, safe) => { el.innerHTML = safe instanceof Safe ? safe.s : esc(safe); };
+export const setHTML = (el, safe) => { if (Array.isArray(safe)) safe = html`${safe}`; el.innerHTML = safe instanceof Safe ? safe.s : esc(safe); };
 
 // ---------- icons (24px grid, drawn as outlines) ----------
 const P = {

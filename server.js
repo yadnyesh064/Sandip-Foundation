@@ -23,6 +23,8 @@ app.get('/healthz', (req, res) => { try { q.get('SELECT 1 x'); res.json({ ok: tr
 
 // uploads: long cache (names are random), correct types, byte-range support for video/audio comes from express.static
 app.use('/uploads', express.static(path.join(DATA_DIR, 'uploads'), { maxAge: '30d', immutable: true, index: false, dotfiles: 'deny' }));
+// Android app link file: put assetlinks.json in data/well-known/ (PWABuilder gives you this file) to hide the address bar in the APK
+app.use('/.well-known', express.static(path.join(DATA_DIR, 'well-known'), { dotfiles: 'allow', index: false, maxAge: '5m' }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0, etag: true }));
 
 const api = express.Router();
@@ -68,8 +70,10 @@ function sweep() {
     }
   }
 }
-sweep();
-setInterval(sweep, 30 * 60000).unref();
+const backup = require('./lib/backup');
+function dailyBackup() { try { backup.daily(); } catch (e) { console.error('Backup failed:', e.message); } }
+sweep(); dailyBackup();
+setInterval(() => { sweep(); dailyBackup(); }, 30 * 60000).unref();
 
 const port = Number(process.env.PORT) || C.config.port;
 if (require.main === module) {

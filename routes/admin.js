@@ -96,4 +96,11 @@ r.post('/admin/users/:id/ban', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// Download a consistent copy of the database (admins only; it contains emails and password hashes, so keep it private).
+r.get('/admin/backup', wrap((req, res) => {
+  C.rateLimit('backup:' + req.user.id, 6, 3600000);
+  const file = require('../lib/backup').fresh();
+  res.download(file, `sparks-backup-${new Date().toISOString().slice(0, 10)}.db`, () => fs.rm(file, { force: true }, () => {}));
+}));
+
 module.exports = r;

@@ -68,9 +68,9 @@ r.post('/swipe', wrap((req, res) => {
     const back = q.get(`SELECT kind FROM swipes WHERE from_id=? AND to_id=? AND kind IN ('like','super')`, toId, me.id);
     if (back) {
       const [a, b] = C.pair(me.id, toId);
-      const ins = q.run('INSERT OR IGNORE INTO matches (a_id, b_id, created_at) VALUES (?,?,?)', a, b, now());
+      const isNew = C.ensureMatch(a, b);
       matched = C.matchBetween(me.id, toId);
-      if (ins.changes) {
+      if (isNew) {
         C.notify(toId, me.id, 'match', 'match', matched.id);
         C.notify(me.id, toId, 'match', 'match', matched.id);
         C.push(toId, 'match', { matchId: matched.id, user: C.userBriefById(me.id) });

@@ -1,0 +1,25 @@
+{
+  "name": "sparks-rizz",
+  "main": "build/worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "APP", "class_name": "App" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["App"] }],
+  "assets": {
+    "directory": "build/public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/uploads/*", "/privacy", "/terms", "/healthz", "/.well-known/*"]
+  },
+  "observability": { "enabled": true },
+  // Settings you can edit. Secrets (like the Brevo key) are NOT put here: use `npx wrangler secret put NAME`.
+  "vars": {
+    "SPARKS_ADMINS": "",              // your username or email (comma list). Gives you the moderation panel.
+    "SPARKS_CONTACT_EMAIL": "",       // shown on the privacy and terms pages
+    "SPARKS_ALLOWED_DOMAINS": "",     // campus email domains, e.g. "sandipuniversity.edu.in" (empty = anyone can join)
+    "SPARKS_MAIL_FROM": "",           // verified sender email in Brevo (turns email verification on together with the key)
+    "SPARKS_APP_NAME": "Sparks Rizz",
+    "SPARKS_CAMPUS": "Sandip Foundation",
+    "SPARKS_SCRYPT_N": "2048"         // password hashing cost. Free plan allows 10 ms of CPU per request, so keep it low.
+  }
+}

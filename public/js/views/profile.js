@@ -1,6 +1,6 @@
 // Profile page, followers/following, saved posts and the profile editor.
 import { html, raw, esc, icon, iconFill, state, get, post, patch, del, on, emit, sheet, menu, confirmBox, toast, setHTML, avatar, plural, compact, timeAgo, lastSeen, richText, act, $, $$ } from '../lib.js';
-import { topbar, empty, spinner, userRow, followBtn, reportFlow } from '../components.js';
+import { topbar, empty, spinner, userRow, followBtn, reportFlow, openChat } from '../components.js';
 import { grid } from './explore.js';
 import { musicChip, uploadMedia, pickFiles, player } from '../media.js';
 import { pickMusic } from '../music.js';
@@ -27,7 +27,7 @@ export async function page(root, { username }) {
       ${u.anthem ? html`<div style="margin-top:8px">${musicChip(u.anthem)}</div>` : ''}
       <div class="row pactions">${mine
         ? html`<a class="btn soft grow" href="#/edit">Edit profile</a><button class="btn soft grow" data-act="new-story">Add to story</button><a class="btn soft icon-only" href="#/saved" aria-label="Saved posts">${icon('bookmark', 'sm')}</a>`
-        : html`<span id="fb" class="grow row">${followBtn(u, 'grow')}</span><button class="btn soft icon-only crush-btn" data-act="crush" data-user="${u.username}" data-on="0" aria-label="Secret crush" title="Secret crush">${icon('spark', 'sm')}</button>${u.matched ? html`<a class="btn soft grow" href="#/chat/${u.matchId}">Message</a>` : u.followsYou ? html`<span class="small faint">Follows you</span>` : ''}`}</div>
+        : html`<span id="fb" class="grow row">${followBtn(u, 'grow')}</span><button class="btn soft icon-only crush-btn" data-act="crush" data-user="${u.username}" data-on="0" aria-label="Secret crush" title="Secret crush">${icon('spark', 'sm')}</button><button class="btn soft grow" data-dm="${u.username}">${icon('comment', 'sm')} Message</button>`}</div>
     </section>
     <div class="tabs" role="tablist"><button class="on" data-tab="posts" role="tab">${icon('grid')}<span class="sr">Posts</span></button><button data-tab="about" role="tab">${icon('spark')}<span class="sr">Dating profile</span></button></div>
     <div id="tabbody"></div>`;
@@ -51,9 +51,10 @@ export async function page(root, { username }) {
   $('.tabs', root).addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
   show('posts');
 
+  root.addEventListener('click', e => { const b = e.target.closest('[data-dm]'); if (b) openChat(b.dataset.dm); });
   const pm = $('#pm', root);
   if (pm) pm.onclick = () => menu([
-    u.matched ? { label: 'Message', icon: 'comment', run: () => (location.hash = '/chat/' + u.matchId) } : null,
+    { label: 'Message', icon: 'comment', run: () => openChat(u.username) },
     { label: u.blocked ? 'Unblock' : 'Block', icon: 'ban', danger: true, run: async () => {
       if (u.blocked) { await del(`/users/${u.username}/block`); toast('Unblocked'); return location.reload(); }
       if (!await confirmBox({ title: `Block ${u.name}?`, text: 'You will no longer see each other, and any match or follow is removed.', ok: 'Block', danger: true })) return;
